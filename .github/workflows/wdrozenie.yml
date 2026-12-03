@@ -26,10 +26,11 @@ jobs:
         run: |
           set -e
           k() { printf '%s' "$CLOUDFLARE_API_TOKEN$1" | sha256sum | cut -c1-40; }
-          for n in upload dl claim; do echo "::add-mask::$(k $n)"; done
+          for n in upload dl claim tick; do echo "::add-mask::$(k $n)"; done
           echo "UPLOAD_KEY=$(k upload)" >> $GITHUB_ENV
           echo "DL_KEY=$(k dl)" >> $GITHUB_ENV
           echo "CLAIM_KEY=$(k claim)" >> $GITHUB_ENV
+          echo "TICK_KEY=$(k tick)" >> $GITHUB_ENV
 
       - name: Serwer Cloudflare
         working-directory: src
@@ -46,7 +47,7 @@ jobs:
           sed -i "s/__KV_ID__/$KV/" worker/wrangler.toml
           cd worker
           npx --yes wrangler@3.99.0 deploy > /tmp/deploy.txt 2>&1 || true
-          grep -v -i token /tmp/deploy.txt | tail -8
+          grep -v -i token /tmp/deploy.txt | grep -v -i 'workers.dev' | tail -8
           grep -q 'Current Version ID' /tmp/deploy.txt || { echo "::error::Wdrożenie workera nie powiodło się"; exit 1; }
           LIST=$(npx --yes wrangler@3.99.0 secret list 2>/dev/null || echo '[]')
           if ! echo "$LIST" | grep -q '"ENC_KEY"'; then
@@ -56,6 +57,7 @@ jobs:
           printf '%s' "$UPLOAD_KEY" | npx --yes wrangler@3.99.0 secret put UPLOAD_KEY > /dev/null
           printf '%s' "$DL_KEY" | npx --yes wrangler@3.99.0 secret put DL_KEY > /dev/null
           printf '%s' "$CLAIM_KEY" | npx --yes wrangler@3.99.0 secret put CLAIM_KEY > /dev/null
+          printf '%s' "$TICK_KEY" | npx --yes wrangler@3.99.0 secret put TICK_KEY > /dev/null
           echo "BASE_URL=https://dzienniczek.$SUB.workers.dev" >> $GITHUB_ENV
           cd .. && git checkout -- worker/wrangler.toml
 

@@ -1,0 +1,26 @@
+name: Dzienniczek - sprawdzenie co 5 min
+# Budzi serwer Dzienniczka (Cloudflare nie ma już wolnych cronów w planie darmowym).
+# Nic nie wypisuje: adres i klucz są liczone z sekretu i maskowane.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: tick
+  cancel-in-progress: true
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Sprawdzenie
+        env:
+          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          K=$(printf '%s' "${CF}tick" | sha256sum | cut -c1-40); echo "::add-mask::$K"
+          A=https://api.cloudflare.com/client/v4/accounts/65af2776afd17487e6801b72986aed5a
+          SUB=$(curl -s -H "Authorization: Bearer $CF" $A/workers/subdomain | jq -r '.result.subdomain // empty')
+          [ -n "$SUB" ] || exit 1
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 60 -X POST "https://dzienniczek.$SUB.workers.dev/v1/tick" -H "x-tick-key: $K")
+          echo "Odpowiedź serwera: $CODE"
+          [ "$CODE" = "200" ]
