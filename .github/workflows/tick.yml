@@ -40,7 +40,7 @@ jobs:
           {
             echo "# Test sesji - $(TZ=Europe/Warsaw date '+%d.%m.%Y %H:%M')"
             echo
-            jq -r '.konta[] | "## \(.dzieci|join(", "))\n- stan: \(.stan)\n- od przekazania: \(.zyje_godzin) h\n- sprawdzeń: \(.sprawdzen), odnowień: \(.odnowienia)\n- ostatnie: " + ([.ostatnie[:8][] | (.t/1000|strflocaltime("%H:%M")) + " " + .r + (if .s then " (\(.s))" else "" end)] | join(", ")) + "\n"' /tmp/s.json
+            TZ=Europe/Warsaw jq -r '.konta[] | "## \(.dzieci|join(", "))\n- stan: \(.stan)\n- od przekazania: \(.zyje_godzin) h\n- sprawdzeń: \(.sprawdzen), odnowień: \(.odnowienia)\n- ostatnie: " + ([.ostatnie[:8][] | (.t/1000|strflocaltime("%H:%M")) + " " + .r + (if .s then " (\(.s))" else "" end)] | join(", ")) + "\n"' /tmp/s.json
           } > priv/data/test.md 2>/dev/null
           cd priv && git config user.name dzienniczek-robot && git config user.email robot@keura.eu
           git add data/test.md && git commit -q -m "Raport testu" && git push -q || true
