@@ -1,6 +1,6 @@
 name: Dzienniczek - sprawdzenie co 5 min
 # Budzi serwer Dzienniczka (Cloudflare nie ma już wolnych cronów w planie darmowym).
-# Nic nie wypisuje: adres i klucz są liczone z sekretu i maskowane.
+# Raz na godzinę zapisuje podsumowanie testu do PRYWATNEGO repo (bez imion w logach publicznych).
 on:
   schedule:
     - cron: '*/5 * * * *'
@@ -11,7 +11,7 @@ concurrency:
 jobs:
   tick:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     steps:
       - name: Sprawdzenie
         env:
@@ -21,6 +21,27 @@ jobs:
           A=https://api.cloudflare.com/client/v4/accounts/65af2776afd17487e6801b72986aed5a
           SUB=$(curl -s -H "Authorization: Bearer $CF" $A/workers/subdomain | jq -r '.result.subdomain // empty')
           [ -n "$SUB" ] || exit 1
-          CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 60 -X POST "https://dzienniczek.$SUB.workers.dev/v1/tick" -H "x-tick-key: $K")
+          URL="https://dzienniczek.$SUB.workers.dev"
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 60 -X POST "$URL/v1/tick" -H "x-tick-key: $K")
           echo "Odpowiedź serwera: $CODE"
+          echo "URL=$URL" >> $GITHUB_ENV; echo "K=$K" >> $GITHUB_ENV
           [ "$CODE" = "200" ]
+
+      - name: Raport godzinny (prywatne repo)
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '*/5 * * * *'
+        env:
+          PRIV: ${{ secrets.PRIV_TOKEN }}
+        run: |
+          MIN=$(date -u +%M)
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ "$((10#$MIN))" -ge 10 ]; then echo "Nie teraz"; exit 0; fi
+          curl -s -m 30 "$URL/v1/status" -H "x-tick-key: $K" > /tmp/s.json
+          git clone -q --depth 1 "https://x-access-token:${PRIV}@github.com/KN2026KN/dzienniczek.git" priv
+          mkdir -p priv/data
+          {
+            echo "# Test sesji - $(TZ=Europe/Warsaw date '+%d.%m.%Y %H:%M')"
+            echo
+            jq -r '.konta[] | "## \(.dzieci|join(", "))\n- stan: \(.stan)\n- od przekazania: \(.zyje_godzin) h\n- sprawdzeń: \(.sprawdzen), odnowień: \(.odnowienia)\n- ostatnie: " + ([.ostatnie[:8][] | (.t/1000|strflocaltime("%H:%M")) + " " + .r + (if .s then " (\(.s))" else "" end)] | join(", ")) + "\n"' /tmp/s.json
+          } > priv/data/test.md 2>/dev/null
+          cd priv && git config user.name dzienniczek-robot && git config user.email robot@keura.eu
+          git add data/test.md && git commit -q -m "Raport testu" && git push -q || true
+          echo "Raport zapisany"
