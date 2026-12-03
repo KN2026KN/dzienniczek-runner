@@ -85,6 +85,8 @@ jobs:
           done
           echo "$R" | grep -q '"ok":true' || { echo "::error::Wgranie APK nie powiodło się"; exit 1; }
           echo "APK wgrany"
+          # uruchom zegar co 5 min (Durable Object) i odśwież raport testu
+          curl -s -o /dev/null -m 30 -X POST "$BASE_URL/v1/tick" -H "x-tick-key: $TICK_KEY" || true
 
       - name: Wynik do prywatnego repo
         if: always()
