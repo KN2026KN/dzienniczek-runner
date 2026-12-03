@@ -1,0 +1,108 @@
+name: Dzienniczek - serwer i aplikacja
+# Publiczny runner (bezpłatne minuty). Kod i dane są w PRYWATNYM repo KN2026KN/dzienniczek.
+# Ten plik nie wypisuje sekretów ani linku do pobrania aplikacji - wynik trafia do prywatnego repo.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+concurrency:
+  group: wdrozenie
+  cancel-in-progress: false
+jobs:
+  wdrozenie:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 65af2776afd17487e6801b72986aed5a
+    steps:
+      - name: Kod z prywatnego repo
+        uses: actions/checkout@v4
+        with:
+          repository: KN2026KN/dzienniczek
+          token: ${{ secrets.PRIV_TOKEN }}
+          path: src
+
+      - name: Klucze pochodne (bez wypisywania)
+        run: |
+          set -e
+          k() { printf '%s' "$CLOUDFLARE_API_TOKEN$1" | sha256sum | cut -c1-40; }
+          for n in upload dl claim; do echo "::add-mask::$(k $n)"; done
+          echo "UPLOAD_KEY=$(k upload)" >> $GITHUB_ENV
+          echo "DL_KEY=$(k dl)" >> $GITHUB_ENV
+          echo "CLAIM_KEY=$(k claim)" >> $GITHUB_ENV
+
+      - name: Serwer Cloudflare
+        working-directory: src
+        run: |
+          set -e
+          mkdir -p data
+          A=https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID
+          H="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          SUB=$(curl -s -H "$H" $A/workers/subdomain | jq -r '.result.subdomain // empty')
+          [ -n "$SUB" ] || { echo "::error::Brak subdomeny workers.dev albo zły token"; exit 1; }
+          KV=$(curl -s -H "$H" "$A/storage/kv/namespaces?per_page=100" | jq -r '.result[]|select(.title=="dzienniczek")|.id')
+          if [ -z "$KV" ]; then KV=$(curl -s -X POST -H "$H" -H 'content-type: application/json' $A/storage/kv/namespaces -d '{"title":"dzienniczek"}' | jq -r '.result.id'); fi
+          [ -n "$KV" ] && [ "$KV" != "null" ] || { echo "::error::Nie udało się utworzyć KV"; exit 1; }
+          sed -i "s/__KV_ID__/$KV/" worker/wrangler.toml
+          cd worker
+          npx --yes wrangler@3.99.0 deploy > /tmp/deploy.txt 2>&1 || true
+          grep -v -i token /tmp/deploy.txt | tail -8
+          grep -q 'Current Version ID' /tmp/deploy.txt || { echo "::error::Wdrożenie workera nie powiodło się"; exit 1; }
+          LIST=$(npx --yes wrangler@3.99.0 secret list 2>/dev/null || echo '[]')
+          if ! echo "$LIST" | grep -q '"ENC_KEY"'; then
+            head -c 32 /dev/urandom | base64 | npx --yes wrangler@3.99.0 secret put ENC_KEY > /dev/null
+            echo "ENC_KEY utworzony"
+          fi
+          printf '%s' "$UPLOAD_KEY" | npx --yes wrangler@3.99.0 secret put UPLOAD_KEY > /dev/null
+          printf '%s' "$DL_KEY" | npx --yes wrangler@3.99.0 secret put DL_KEY > /dev/null
+          printf '%s' "$CLAIM_KEY" | npx --yes wrangler@3.99.0 secret put CLAIM_KEY > /dev/null
+          echo "BASE_URL=https://dzienniczek.$SUB.workers.dev" >> $GITHUB_ENV
+          cd .. && git checkout -- worker/wrangler.toml
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Aplikacja Android
+        working-directory: src/android
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon -q assembleRelease -PbaseUrl="$BASE_URL" -PclaimKey="$CLAIM_KEY" -PversionCode="${{ github.run_number }}" 2>&1 | tee /tmp/build.txt | grep -E "^e:|error|FAIL" | head -40 || true
+          ls -la app/build/outputs/apk/release/
+
+      - name: Wgranie aplikacji na serwer
+        run: |
+          set -e
+          APK=src/android/app/build/outputs/apk/release/app-release.apk
+          for i in 1 2 3 4 5 6; do
+            R=$(curl -s -X PUT "$BASE_URL/v1/apk" -H "x-upload-key: $UPLOAD_KEY" -H "x-version: ${{ github.run_number }}" --data-binary @$APK || true)
+            echo "$R" | grep -q '"ok":true' && break
+            sleep 10
+          done
+          echo "$R" | grep -q '"ok":true' || { echo "::error::Wgranie APK nie powiodło się"; exit 1; }
+          echo "APK wgrany"
+
+      - name: Wynik do prywatnego repo
+        if: always()
+        working-directory: src
+        run: |
+          mkdir -p data
+          {
+            echo "# Wdrożenie ${{ github.run_number }} - $(TZ=Europe/Warsaw date '+%d.%m.%Y %H:%M')"
+            echo
+            echo "- Wynik: ${{ job.status }}"
+            echo "- Serwer: $BASE_URL"
+            echo "- Pobranie aplikacji: $BASE_URL/d/$DL_KEY"
+            echo
+            echo '## Budowanie (błędy)'
+            echo '```'
+            grep -E "^e:|error:|FAILURE|What went wrong" -A3 /tmp/build.txt 2>/dev/null | head -60
+            echo '```'
+          } > data/wdrozenie.md
+          git config user.name "dzienniczek-robot"; git config user.email "robot@keura.eu"
+          git add data/wdrozenie.md
+          git commit -q -m "Wdrożenie ${{ github.run_number }}" || true
+          git pull -q --rebase || true
+          git push -q || true
