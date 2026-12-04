@@ -22,12 +22,15 @@ jobs:
           SCIEZKA: ${{ inputs.sciezka }}
           PLIK: ${{ inputs.plik }}
         run: |
-          case "$SCIEZKA" in /v1/*) ;; *) echo "Zła ścieżka"; exit 1;; esac
+          case "$SCIEZKA" in /v1/*|https://uczen.eduvulcan.pl/*|https://wiadomosci.eduvulcan.pl/*) ;; *) echo "Zła ścieżka"; exit 1;; esac
           PLIK=$(printf '%s' "$PLIK" | tr -cd 'a-z0-9_-')
           K=$(printf '%s' "${CF}tick" | sha256sum | cut -c1-40); echo "::add-mask::$K"
           A=https://api.cloudflare.com/client/v4/accounts/65af2776afd17487e6801b72986aed5a
           SUB=$(curl -s -H "Authorization: Bearer $CF" $A/workers/subdomain | jq -r '.result.subdomain // empty')
-          CODE=$(curl -s -o /tmp/w.json -w '%{http_code}' -m 120 "https://dzienniczek.$SUB.workers.dev$SCIEZKA" -H "x-tick-key: $K")
+          case "$SCIEZKA" in
+            /v1/*) CODE=$(curl -s -o /tmp/w.json -w '%{http_code}' -m 120 "https://dzienniczek.$SUB.workers.dev$SCIEZKA" -H "x-tick-key: $K") ;;
+            *) CODE=$(curl -s -L -o /tmp/w.json -w '%{http_code}' -m 120 "$SCIEZKA") ;;  # publiczne pliki skryptów, bez logowania
+          esac
           echo "Odpowiedź serwera: $CODE"
           git clone -q --depth 1 "https://x-access-token:${PRIV}@github.com/KN2026KN/dzienniczek.git" priv
           mkdir -p priv/data/pobrane
