@@ -22,7 +22,7 @@ jobs:
           SCIEZKA: ${{ inputs.sciezka }}
           PLIK: ${{ inputs.plik }}
         run: |
-          case "$SCIEZKA" in /v1/*|https://uczen.eduvulcan.pl/*|https://wiadomosci.eduvulcan.pl/*) ;; *) echo "Zła ścieżka"; exit 1;; esac
+          case "$SCIEZKA" in /v1/*|https://uczen.eduvulcan.pl/*|https://wiadomosci.eduvulcan.pl/*|https://osemka.edu.pl/*) ;; *) echo "Zła ścieżka"; exit 1;; esac
           PLIK=$(printf '%s' "$PLIK" | tr -cd 'a-z0-9_-')
           K=$(printf '%s' "${CF}tick" | sha256sum | cut -c1-40); echo "::add-mask::$K"
           A=https://api.cloudflare.com/client/v4/accounts/65af2776afd17487e6801b72986aed5a
