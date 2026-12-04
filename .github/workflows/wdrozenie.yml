@@ -71,6 +71,10 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
+          # krój Plus Jakarta Sans (OFL) z repozytorium Google Fonts; bez niego aplikacja użyje kroju systemowego
+          mkdir -p app/src/main/assets/fonts
+          curl -sfL -o app/src/main/assets/fonts/jakarta.ttf "https://github.com/google/fonts/raw/main/ofl/plusjakartasans/PlusJakartaSans%5Bwght%5D.ttf" || echo "Brak kroju - systemowy"
+          ls -la app/src/main/assets/fonts || true
           ./gradlew --no-daemon -q assembleRelease -PbaseUrl="$BASE_URL" -PclaimKey="$CLAIM_KEY" -PversionCode="${{ github.run_number }}" 2>&1 | tee /tmp/build.txt | grep -E "^e:|error|FAIL" | head -40 || true
           ls -la app/build/outputs/apk/release/
 
