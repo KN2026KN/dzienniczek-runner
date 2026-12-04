@@ -1,0 +1,36 @@
+name: Dzienniczek - pobranie odpowiedzi serwera (do prywatnego repo)
+# Narzędzie dla Claude: wywołuje ścieżkę serwera Dzienniczka i zapisuje odpowiedź
+# w PRYWATNYM repo (data/pobrane). W logach publicznych nic poza kodem odpowiedzi.
+on:
+  workflow_dispatch:
+    inputs:
+      sciezka:
+        description: 'Ścieżka, np. /v1/odkryj'
+        required: true
+      plik:
+        description: 'Nazwa pliku wyniku'
+        required: true
+jobs:
+  pobierz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Pobranie
+        env:
+          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PRIV: ${{ secrets.PRIV_TOKEN }}
+          SCIEZKA: ${{ inputs.sciezka }}
+          PLIK: ${{ inputs.plik }}
+        run: |
+          case "$SCIEZKA" in /v1/*) ;; *) echo "Zła ścieżka"; exit 1;; esac
+          PLIK=$(printf '%s' "$PLIK" | tr -cd 'a-z0-9_-')
+          K=$(printf '%s' "${CF}tick" | sha256sum | cut -c1-40); echo "::add-mask::$K"
+          A=https://api.cloudflare.com/client/v4/accounts/65af2776afd17487e6801b72986aed5a
+          SUB=$(curl -s -H "Authorization: Bearer $CF" $A/workers/subdomain | jq -r '.result.subdomain // empty')
+          CODE=$(curl -s -o /tmp/w.json -w '%{http_code}' -m 120 "https://dzienniczek.$SUB.workers.dev$SCIEZKA" -H "x-tick-key: $K")
+          echo "Odpowiedź serwera: $CODE"
+          git clone -q --depth 1 "https://x-access-token:${PRIV}@github.com/KN2026KN/dzienniczek.git" priv
+          mkdir -p priv/data/pobrane
+          (jq . /tmp/w.json 2>/dev/null || cat /tmp/w.json) > "priv/data/pobrane/$PLIK.json"
+          cd priv && git config user.name dzienniczek-robot && git config user.email robot@keura.eu
+          git add data/pobrane && git commit -q -m "Pobrano $PLIK" && git push -q || true
