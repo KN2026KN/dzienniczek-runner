@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      FCM_SA: ${{ secrets.FCM_SERVICE_ACCOUNT }}
       CLOUDFLARE_ACCOUNT_ID: 65af2776afd17487e6801b72986aed5a
     steps:
       - name: Kod z prywatnego repo
@@ -58,6 +59,8 @@ jobs:
           printf '%s' "$DL_KEY" | npx --yes wrangler@3.99.0 secret put DL_KEY > /dev/null
           printf '%s' "$CLAIM_KEY" | npx --yes wrangler@3.99.0 secret put CLAIM_KEY > /dev/null
           printf '%s' "$TICK_KEY" | npx --yes wrangler@3.99.0 secret put TICK_KEY > /dev/null
+          # konto usługi Firebase (push) - sekret wklejony przez użytkownika w GitHub, nigdy w repo ani w logach
+          if [ -n "$FCM_SA" ]; then printf '%s' "$FCM_SA" | npx --yes wrangler@3.99.0 secret put FCM_SA > /dev/null && echo "FCM_SA ustawiony"; fi
           echo "BASE_URL=https://dzienniczek.$SUB.workers.dev" >> $GITHUB_ENV
           cd .. && git checkout -- worker/wrangler.toml
 
